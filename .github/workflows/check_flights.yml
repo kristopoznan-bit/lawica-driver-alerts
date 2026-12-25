@@ -1,0 +1,38 @@
+name: Poznan-Lawica Driver Alerts
+
+on:
+  schedule:
+    # Co 10 minut w godzinach dziennych (04:00-22:59 UTC = 05:00-23:59/06:00-00:59 w Polsce)
+    - cron: "*/10 4-22 * * *"
+  workflow_dispatch:
+
+jobs:
+  check-arrivals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore state cache
+        uses: actions/cache@v4
+        with:
+          path: state.json
+          key: lawica-state-${{ github.run_id }}
+          restore-keys: |
+            lawica-state-
+
+      - name: Check POZ arrivals and notify phone
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FR24_API_TOKEN: ${{ secrets.FR24_API_TOKEN }}
+          LAWICA_JSON_URL: ${{ secrets.LAWICA_JSON_URL }}
+        run: |
+          python main.py

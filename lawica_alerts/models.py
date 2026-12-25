@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Optional
+
+
+class FlightStatus(str, Enum):
+    SCHEDULED = "scheduled"
+    EN_ROUTE = "en_route"
+    DELAYED = "delayed"
+    LANDED = "landed"
+    CANCELLED = "cancelled"
+
+
+class WavePriority(str, Enum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+# Airports outside the Schengen Area typically add passport control time at POZ.
+NON_SCHENGEN_AIRPORTS = {
+    "STN", "LTN", "LGW", "LHR", "MAN", "BHX", "EDI", "BRS", "LBA",  # UK
+    "DUB",  # Ireland
+    "AYT", "BJV", "DLM", "ADB", "IST",  # Turkey
+    "HRG", "SSH", "RMF", "CAI",  # Egypt
+    "MIR", "NBE", "TUN",  # Tunisia
+    "DXB", "SHJ", "AUH",  # UAE
+    "TIA",  # Albania
+    "KUT",  # Georgia
+    "TLV",  # Israel
+    "BOJ", "VAR",  # Bulgaria (air borders joined Schengen in 2024, keep configurable)
+}
+
+
+AIRCRAFT_SEAT_ESTIMATES = {
+    "B738": 189,
+    "B38M": 197,
+    "B737": 149,
+    "A320": 180,
+    "A20N": 186,
+    "A321": 220,
+    "A21N": 236,
+    "A319": 150,
+    "E195": 118,
+    "E190": 106,
+    "E175": 82,
+    "E170": 76,
+    "DH8D": 78,
+    "AT76": 72,
+    "CRJ9": 90,
+}
+
+
+@dataclass(frozen=True)
+class DriverConfig:
+    airport_iata: str = "POZ"
+    airport_icao: str = "EPPO"
+    wave_window_minutes: int = 30
+    min_flights_in_wave: int = 2
+    min_passengers_for_high_wave: int = 320
+    lead_minutes_before_exit: int = 15
+    schengen_exit_delay_minutes: int = 15
+    non_schengen_exit_delay_minutes: int = 30
+    significant_delay_change_minutes: int = 15
+    lookahead_minutes: int = 180
+    quiet_hours_start: int = 1
+    quiet_hours_end: int = 5
+    non_schengen_iata_codes: frozenset[str] = field(
+        default_factory=lambda: frozenset(NON_SCHENGEN_AIRPORTS)
+    )
+
+
+@dataclass
+class FlightArrival:
+    flight_number: str
+    airline: str
+    origin: str
+    origin_iata: str
+    scheduled_time: datetime
+    estimated_time: Optional[datetime] = None
+    status: FlightStatus = FlightStatus.SCHEDULED
+    aircraft_type: str = ""
+    source: str = "unknown"
+    is_non_schengen: Optional[bool] = None
+
+    @property
+    def normalized_flight_number(self) -> str:
+        return "".join(self.flight_number.upper().split())
+
+    @property
+    def effective_time(self) -> datetime:
+        return self.estimated_time or self.scheduled_time
+
+    @property
+    def delay_minutes(self) -> int:
+        if self.estimated_time is None:
+            return 0
+        delta = self.estimated_time - self.scheduled_time
+        return int(round(delta.total_seconds() / 60))
+
+    def estimated_seats(self, default_seats: int = 170) -> int:
+        code = self.aircraft_type.upper().strip()
+        return AIRCRAFT_SEAT_ESTIMATES.get(code, default_seats)
+
+    def passenger_exit_time(self, config: DriverConfig) -> datetime:
+        non_schengen = (
+            self.is_non_schengen
+            if self.is_non_schengen is not None
+            else self.origin_iata.upper().strip() in config.non_schengen_iata_codes
+        )
+        walk_out_minutes = (
+            config.non_schengen_exit_delay_minutes
+            if non_schengen
+            else config.schengen_exit_delay_minutes
+        )
+        return self.effective_time + timedelta(minutes=walk_out_minutes)
+
+    def to_dict(self) -> dict:
+        return {
+            "flight_number": self.normalized_flight_number,
+            "airline": self.airline,
+            "origin": self.origin,
+            "origin_iata": self.origin_iata.upper(),
+            "scheduled_time": self.scheduled_time.isoformat(),
+            "estimated_time": self.estimated_time.isoformat() if self.estimated_time else None,
+            "status": self.status.value,
+            "aircraft_type": self.aircraft_type,
+            "source": self.source,
+            "is_non_schengen": self.is_non_schengen,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "FlightArrival":
+        est = data.get("estimated_time")
+        return cls(
+            flight_number=data["flight_number"],
+            airline=data.get("airline", ""),
+            origin=data.get("origin", ""),
+            origin_iata=data.get("origin_iata", ""),
+            scheduled_time=datetime.fromisoformat(data["scheduled_time"]),
+            estimated_time=datetime.fromisoformat(est) if est else None,
+            status=FlightStatus(data.get("status", FlightStatus.SCHEDULED.value)),
+            aircraft_type=data.get("aircraft_type", ""),
+            source=data.get("source", "unknown"),
+            is_non_schengen=data.get("is_non_schengen"),
+        )
+
+
+@dataclass
+class ArrivalWave:
+    window_start: datetime
+    window_end: datetime
+    first_exit_time: datetime
+    recommended_position_time: datetime
+    flights: list[FlightArrival]
+    total_estimated_seats: int
+    priority: WavePriority
+
+    @property
+    def wave_id(self) -> str:
+        codes = "-".join(f.normalized_flight_number for f in self.flights)
+        return f"wave:{self.window_start.strftime('%Y%m%d%H%M')}:{codes}"
+
+
+@dataclass
+class AlertEvent:
+    event_id: str
+    kind: str
+    title: str
+    message: str
+    priority: str = "default"
+    tags: list[str] = field(default_factory=list)

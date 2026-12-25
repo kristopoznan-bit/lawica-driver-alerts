@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from lawica_alerts.analyzer import build_alerts, build_daily_summary, detect_waves
+from lawica_alerts.models import DriverConfig, FlightArrival, FlightStatus, WavePriority
+from lawica_alerts.notifier import NtfyNotifier, TelegramNotifier, TermuxNotifier
+from lawica_alerts.runner import run_once
+from lawica_alerts.sources import merge_sources, parse_lawica_html, parse_lawica_json
+from lawica_alerts.state import AlertStateStore
+
+
+class LawicaAlertsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.now = datetime(2026, 12, 25, 14, 0)
+        self.config = DriverConfig(
+            wave_window_minutes=30,
+            min_flights_in_wave=2,
+            min_passengers_for_high_wave=320,
+            lead_minutes_before_exit=15,
+            schengen_exit_delay_minutes=15,
+            non_schengen_exit_delay_minutes=30,
+            significant_delay_change_minutes=15,
+        )
+
+    def test_detect_waves_aligns_non_schengen_and_schengen_exits(self) -> None:
+        # STN (non-Schengen): lands 14:05 -> exit 14:35
+        # WAW (Schengen): lands 14:20 -> exit 14:35 (same exit wave!)
+        # FRA (Schengen): lands 16:00 -> exit 16:15 (isolated)
+        flights = [
+            FlightArrival(
+                flight_number="FR1234",
+                airline="Ryanair",
+                origin="Londyn Stansted",
+                origin_iata="STN",
+                scheduled_time=self.now + timedelta(minutes=5),
+                aircraft_type="B738",
+            ),
+            FlightArrival(
+                flight_number="LO3945",
+                airline="LOT",
+                origin="Warszawa",
+                origin_iata="WAW",
+                scheduled_time=self.now + timedelta(minutes=20),
+                aircraft_type="E195",
+            ),
+            FlightArrival(
+                flight_number="LH1388",
+                airline="Lufthansa",
+                origin="Frankfurt",
+                origin_iata="FRA",
+                scheduled_time=self.now + timedelta(minutes=120),
+                aircraft_type="A319",
+            ),
+        ]
+
+        waves = detect_waves(flights, self.now, self.config)
+        self.assertEqual(len(waves), 1)
+        wave = waves[0]
+        self.assertEqual(len(wave.flights), 2)
+        self.assertEqual(wave.first_exit_time, datetime(2026, 12, 25, 14, 35))
+        self.assertEqual(wave.recommended_position_time, datetime(2026, 12, 25, 14, 20))
+        self.assertEqual(wave.priority, WavePriority.MEDIUM)
+
+    def test_build_alerts_detects_wave_delay_and_cancellation(self) -> None:
+        prev = [
+            FlightArrival(
+                flight_number="W61904",
+                airline="Wizz Air",
+                origin="Kutaisi",
+                origin_iata="KUT",
+                scheduled_time=self.now + timedelta(minutes=20),
+                status=FlightStatus.EN_ROUTE,
+                aircraft_type="A321",
+            ),
+            FlightArrival(
+                flight_number="FR1234",
+                airline="Ryanair",
+                origin="Londyn Stansted",
+                origin_iata="STN",
+                scheduled_time=self.now + timedelta(minutes=10),
+                status=FlightStatus.EN_ROUTE,
+                aircraft_type="B738",
+            ),
+            FlightArrival(
+                flight_number="LO3945",
+                airline="LOT",
+                origin="Warszawa",
+                origin_iata="WAW",
+                scheduled_time=self.now + timedelta(minutes=90),
+                status=FlightStatus.SCHEDULED,
+                aircraft_type="E195",
+            ),
+        ]
+        curr = [
+            FlightArrival(
+                flight_number="W61904",
+                airline="Wizz Air",
+                origin="Kutaisi",
+                origin_iata="KUT",
+                scheduled_time=self.now + timedelta(minutes=20),
+                estimated_time=self.now + timedelta(minutes=35),
+                status=FlightStatus.DELAYED,
+                aircraft_type="A321",
+            ),
+            FlightArrival(
+                flight_number="FR1234",
+                airline="Ryanair",
+                origin="Londyn Stansted",
+                origin_iata="STN",
+                scheduled_time=self.now + timedelta(minutes=10),
+                status=FlightStatus.EN_ROUTE,
+                aircraft_type="B738",
+            ),
+            FlightArrival(
+                flight_number="LO3945",
+                airline="LOT",
+                origin="Warszawa",
+                origin_iata="WAW",
+                scheduled_time=self.now + timedelta(minutes=90),
+                status=FlightStatus.CANCELLED,
+                aircraft_type="E195",
+            ),
+        ]
+
+        alerts = build_alerts(prev, curr, self.now, self.config)
+        kinds = {a.kind for a in alerts}
+        self.assertIn("WAVE_APPROACHING", kinds)
+        self.assertIn("DELAY_UPDATE", kinds)
+        self.assertIn("FLIGHT_CANCELLED", kinds)
+
+    def test_merge_sources_enriches_primary_with_secondary_eta(self) -> None:
+        primary = [
+            FlightArrival(
+                flight_number="FR 1234",
+                airline="Ryanair",
+                origin="Londyn Stansted",
+                origin_iata="STN",
+                scheduled_time=self.now + timedelta(minutes=30),
+                source="lawica_html",
+            )
+        ]
+        secondary = [
+            FlightArrival(
+                flight_number="FR1234",
+                airline="RYR",
+                origin="STN",
+                origin_iata="STN",
+                scheduled_time=self.now + timedelta(minutes=30),
+                estimated_time=self.now + timedelta(minutes=50),
+                status=FlightStatus.DELAYED,
+                aircraft_type="B738",
+                source="fr24_official",
+            )
+        ]
+
+        merged = merge_sources(primary, secondary)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0].delay_minutes, 20)
+        self.assertEqual(merged[0].aircraft_type, "B738")
+        self.assertEqual(merged[0].status, FlightStatus.DELAYED)
+        self.assertEqual(merged[0].source, "lawica_html+fr24_official")
+
+    def test_parse_lawica_html_and_json(self) -> None:
+        html = """
+        <table>
+          <tr><td>14:20</td><td>14:40</td><td>FR1234</td><td>Londyn (STN)</td><td>Opóźniony</td></tr>
+          <tr><td>14:35</td><td></td><td>LO3945</td><td>Warszawa (WAW)</td><td>Planowy</td></tr>
+        </table>
+        """
+        html_flights = parse_lawica_html(html, self.now)
+        self.assertEqual(len(html_flights), 2)
+        self.assertEqual(html_flights[0].normalized_flight_number, "FR1234")
+        self.assertEqual(html_flights[0].origin_iata, "STN")
+        self.assertEqual(html_flights[0].status, FlightStatus.DELAYED)
+
+        payload = {
+            "arrivals": [
+                {
+                    "flight_number": "W6 1904",
+                    "origin": "Kutaisi (KUT)",
+                    "scheduled": "14:50",
+                    "estimated": "14:50",
+                    "status": "W locie",
+                    "aircraft": "A321",
+                }
+            ]
+        }
+        json_flights = parse_lawica_json(payload, self.now)
+        self.assertEqual(len(json_flights), 1)
+        self.assertEqual(json_flights[0].origin_iata, "KUT")
+        self.assertEqual(json_flights[0].status, FlightStatus.EN_ROUTE)
+
+    def test_state_store_roundtrip_and_ttl_pruning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+            store = AlertStateStore(state_path)
+            flights = [
+                FlightArrival(
+                    flight_number="FR1234",
+                    airline="Ryanair",
+                    origin="Londyn",
+                    origin_iata="STN",
+                    scheduled_time=self.now + timedelta(minutes=20),
+                )
+            ]
+            sent = {
+                "fresh": (self.now - timedelta(hours=1)).isoformat(),
+                "stale": (self.now - timedelta(hours=24)).isoformat(),
+            }
+            store.save(flights, sent, self.now)
+            loaded_flights, loaded_sent = store.load()
+            self.assertEqual(len(loaded_flights), 1)
+            self.assertIn("fresh", loaded_sent)
+            self.assertNotIn("stale", loaded_sent)
+
+    def test_notifier_payloads_preserve_utf8_polish(self) -> None:
+        summary = build_daily_summary(
+            [
+                FlightArrival(
+                    flight_number="FR1234",
+                    airline="Ryanair",
+                    origin="Łódź / Londyn",
+                    origin_iata="STN",
+                    scheduled_time=self.now + timedelta(minutes=30),
+                ),
+                FlightArrival(
+                    flight_number="LO3945",
+                    airline="LOT",
+                    origin="Warszawa",
+                    origin_iata="WAW",
+                    scheduled_time=self.now + timedelta(minutes=45),
+                ),
+            ],
+            self.now,
+            self.config,
+        )
+        ntfy_payload = NtfyNotifier("test-topic").build_payload(summary)
+        self.assertEqual(ntfy_payload["topic"], "test-topic")
+        self.assertIn("Ławica", ntfy_payload["title"])
+        json.dumps(ntfy_payload, ensure_ascii=False).encode("utf-8")
+
+        tg_payload = TelegramNotifier("tok", "123").build_payload(summary)
+        self.assertEqual(tg_payload["chat_id"], "123")
+        self.assertIn("Ławica", tg_payload["text"])
+
+        termux_cmd = TermuxNotifier().build_command(summary)
+        self.assertEqual(termux_cmd[0], "termux-notification")
+        self.assertIn("--title", termux_cmd)
+        self.assertIn(summary.title, termux_cmd)
+
+    def test_runner_demo_dry_run_produces_wave_and_summary(self) -> None:
+        events = run_once(config_path="nonexistent.json", demo=True, dry_run=True)
+        self.assertTrue(any(e.kind == "WAVE_APPROACHING" for e in events))
+
+        summary_events = run_once(
+            config_path="nonexistent.json",
+            demo=True,
+            daily_summary=True,
+            dry_run=True,
+        )
+        self.assertEqual(len(summary_events), 1)
+        self.assertEqual(summary_events[0].kind, "DAILY_BRIEF")
+
+
+if __name__ == "__main__":
+    unittest.main()

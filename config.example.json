@@ -1,0 +1,41 @@
+{
+  "driver": {
+    "airport_iata": "POZ",
+    "airport_icao": "EPPO",
+    "wave_window_minutes": 30,
+    "min_flights_in_wave": 2,
+    "min_passengers_for_high_wave": 320,
+    "lead_minutes_before_exit": 15,
+    "schengen_exit_delay_minutes": 15,
+    "non_schengen_exit_delay_minutes": 30,
+    "significant_delay_change_minutes": 15,
+    "lookahead_minutes": 180,
+    "quiet_hours_start": 1,
+    "quiet_hours_end": 5
+  },
+  "sources": {
+    "lawica_enabled": true,
+    "lawica_url": "https://poznanairport.pl/loty/przyloty/",
+    "lawica_json_url": "",
+    "fr24_enabled": false,
+    "fr24_api_token": "",
+    "opensky_enabled": false
+  },
+  "notifications": {
+    "console": true,
+    "ntfy": {
+      "enabled": true,
+      "server": "https://ntfy.sh",
+      "topic": "lawica-kierowca-zmien-ten-kod"
+    },
+    "telegram": {
+      "enabled": false,
+      "bot_token": "",
+      "chat_id": ""
+    },
+    "termux_local": {
+      "enabled": false
+    }
+  },
+  "state_file": "state.json"
+}
