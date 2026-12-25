@@ -2,9 +2,15 @@ name: Poznan-Lawica Driver Alerts
 
 on:
   schedule:
-    # Co 10 minut w godzinach dziennych (04:00-22:59 UTC = 05:00-23:59/06:00-00:59 w Polsce)
-    - cron: "*/10 4-22 * * *"
+    # Co 30 minut w godzinach 06:00-21:59 UTC (ok. 32 zapytania/dzien = ~960/mies., mieści się w darmowym limicie 1000/mies. AirLabs)
+    - cron: "0,30 6-21 * * *"
   workflow_dispatch:
+    inputs:
+      demo:
+        description: "Wyslij testowy alert demo na telefon (bez API lotniczego)"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   check-arrivals:
@@ -32,7 +38,12 @@ jobs:
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          AIRLABS_API_KEY: ${{ secrets.AIRLABS_API_KEY }}
           FR24_API_TOKEN: ${{ secrets.FR24_API_TOKEN }}
           LAWICA_JSON_URL: ${{ secrets.LAWICA_JSON_URL }}
         run: |
-          python main.py
+          if [ "${{ inputs.demo }}" = "true" ]; then
+            python main.py --demo
+          else
+            python main.py
+          fi

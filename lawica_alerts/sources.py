@@ -243,6 +243,71 @@ class LawicaWebsiteSource:
         return parse_lawica_html(raw, now)
 
 
+class AirLabsSource:
+    """AirLabs Schedules API adapter (free tier: ~1,000 requests/month, no card)."""
+
+    API_URL = "https://airlabs.co/api/v9/schedules"
+
+    def __init__(self, api_key: str, airport_iata: str = "POZ") -> None:
+        self.api_key = api_key.strip()
+        self.airport_iata = airport_iata.upper().strip()
+
+    def parse_response(self, payload: dict[str, Any], now: datetime) -> list[FlightArrival]:
+        items = payload.get("response", []) if isinstance(payload, dict) else []
+        flights: list[FlightArrival] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            flight_no = str(item.get("flight_iata") or item.get("flight_icao") or "").strip()
+            if not flight_no:
+                continue
+
+            sched_raw = str(item.get("arr_time") or "")
+            est_raw = str(item.get("arr_actual") or item.get("arr_estimated") or "")
+            scheduled = _parse_iso_or_hhmm(sched_raw.replace(" ", "T"), now)
+            if scheduled is None:
+                continue
+            estimated = _parse_iso_or_hhmm(est_raw.replace(" ", "T"), now) if est_raw else None
+
+            raw_status = str(item.get("status") or "")
+            if raw_status == "active" or raw_status == "en-route":
+                status = FlightStatus.EN_ROUTE
+            else:
+                status = _map_status(raw_status, scheduled, estimated)
+
+            origin_iata = str(item.get("dep_iata") or "").upper()
+            flights.append(
+                FlightArrival(
+                    flight_number=flight_no,
+                    airline=str(item.get("airline_iata") or ""),
+                    origin=origin_iata,
+                    origin_iata=origin_iata,
+                    scheduled_time=scheduled,
+                    estimated_time=estimated,
+                    status=status,
+                    aircraft_type=str(item.get("aircraft_icao") or ""),
+                    source="airlabs",
+                )
+            )
+        return flights
+
+    def fetch(self, now: datetime) -> list[FlightArrival]:
+        if not self.api_key:
+            return []
+        params = urlencode(
+            {
+                "arr_iata": self.airport_iata,
+                "api_key": self.api_key,
+            }
+        )
+        raw = _http_get_text(f"{self.API_URL}?{params}")
+        payload = json.loads(raw)
+        if isinstance(payload, dict) and payload.get("error"):
+            err_msg = payload["error"].get("message", str(payload["error"]))
+            raise ValueError(f"AirLabs API error: {err_msg}")
+        return self.parse_response(payload, now)
+
+
 class FlightradarOfficialSource:
     """Official Flightradar24 API adapter (requires user's FR24 API bearer token)."""
 

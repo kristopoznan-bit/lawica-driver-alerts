@@ -10,7 +10,7 @@ from lawica_alerts.analyzer import build_alerts, build_daily_summary, detect_wav
 from lawica_alerts.models import DriverConfig, FlightArrival, FlightStatus, WavePriority
 from lawica_alerts.notifier import NtfyNotifier, TelegramNotifier, TermuxNotifier
 from lawica_alerts.runner import run_once
-from lawica_alerts.sources import merge_sources, parse_lawica_html, parse_lawica_json
+from lawica_alerts.sources import AirLabsSource, merge_sources, parse_lawica_html, parse_lawica_json
 from lawica_alerts.state import AlertStateStore
 
 
@@ -194,6 +194,36 @@ class LawicaAlertsTests(unittest.TestCase):
         self.assertEqual(len(json_flights), 1)
         self.assertEqual(json_flights[0].origin_iata, "KUT")
         self.assertEqual(json_flights[0].status, FlightStatus.EN_ROUTE)
+
+    def test_airlabs_response_parsing(self) -> None:
+        payload = {
+            "response": [
+                {
+                    "flight_iata": "FR1234",
+                    "airline_iata": "FR",
+                    "dep_iata": "STN",
+                    "arr_time": "2026-12-25 14:20",
+                    "arr_estimated": "2026-12-25 14:40",
+                    "status": "active",
+                    "aircraft_icao": "B738",
+                },
+                {
+                    "flight_iata": "LO3945",
+                    "airline_iata": "LO",
+                    "dep_iata": "WAW",
+                    "arr_time": "2026-12-25 14:35",
+                    "arr_estimated": None,
+                    "status": "scheduled",
+                },
+            ]
+        }
+        flights = AirLabsSource("dummy-key").parse_response(payload, self.now)
+        self.assertEqual(len(flights), 2)
+        self.assertEqual(flights[0].normalized_flight_number, "FR1234")
+        self.assertEqual(flights[0].origin_iata, "STN")
+        self.assertEqual(flights[0].delay_minutes, 20)
+        self.assertEqual(flights[0].status, FlightStatus.EN_ROUTE)
+        self.assertEqual(flights[1].status, FlightStatus.SCHEDULED)
 
     def test_state_store_roundtrip_and_ttl_pruning(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -14,8 +14,10 @@
     "quiet_hours_end": 5
   },
   "sources": {
-    "lawica_enabled": true,
-    "lawica_url": "https://poznanairport.pl/loty/przyloty/",
+    "airlabs_enabled": false,
+    "airlabs_api_key": "",
+    "lawica_enabled": false,
+    "lawica_url": "https://poznanairport.pl/",
     "lawica_json_url": "",
     "fr24_enabled": false,
     "fr24_api_token": "",

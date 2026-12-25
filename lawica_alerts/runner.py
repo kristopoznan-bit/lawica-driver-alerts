@@ -12,6 +12,7 @@ from .analyzer import build_alerts, build_daily_summary
 from .models import AlertEvent, DriverConfig, FlightArrival
 from .notifier import ConsoleNotifier, Notifier, NtfyNotifier, TelegramNotifier, TermuxNotifier
 from .sources import (
+    AirLabsSource,
     DemoSource,
     FlightradarOfficialSource,
     LawicaWebsiteSource,
@@ -118,14 +119,27 @@ def fetch_all_flights(raw: dict[str, Any], now: datetime, demo: bool = False) ->
     primary: list[FlightArrival] = []
     secondary: list[FlightArrival] = []
 
-    if src_cfg.get("lawica_enabled", True):
+    lawica_json = os.getenv("LAWICA_JSON_URL") or src_cfg.get("lawica_json_url", "")
+    lawica_url = os.getenv("LAWICA_URL") or src_cfg.get("lawica_url", "")
+    if src_cfg.get("lawica_enabled", False) or lawica_json or os.getenv("LAWICA_URL"):
         lawica = LawicaWebsiteSource(
-            page_url=os.getenv("LAWICA_URL") or src_cfg.get("lawica_url", "https://poznanairport.pl/loty/przyloty/"),
-            json_url=os.getenv("LAWICA_JSON_URL") or src_cfg.get("lawica_json_url", ""),
+            page_url=lawica_url or "https://poznanairport.pl/",
+            json_url=lawica_json,
         )
         primary, err = safe_fetch("lawica", lawica, now)
         if err:
             errors.append(err)
+
+    airlabs_key = os.getenv("AIRLABS_API_KEY") or src_cfg.get("airlabs_api_key", "")
+    if (src_cfg.get("airlabs_enabled") or airlabs_key) and airlabs_key:
+        airlabs = AirLabsSource(
+            api_key=airlabs_key,
+            airport_iata=raw.get("driver", {}).get("airport_iata", "POZ"),
+        )
+        al_flights, err = safe_fetch("airlabs", airlabs, now)
+        if err:
+            errors.append(err)
+        primary = merge_sources(primary, al_flights) if primary else al_flights
 
     fr24_token = os.getenv("FR24_API_TOKEN") or src_cfg.get("fr24_api_token", "")
     if (src_cfg.get("fr24_enabled") or fr24_token) and fr24_token:

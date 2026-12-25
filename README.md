@@ -44,10 +44,11 @@ Sama godzina lądowania nie mówi jeszcze, kiedy pasażerowie wyjdą przed termi
 1. Wrzuć ten folder do prywatnego repozytorium na GitHubie.
 2. W ustawieniach repozytorium (**Settings -> Secrets and variables -> Actions**) dodaj:
    - `NTFY_TOPIC` (albo `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`)
+   - `AIRLABS_API_KEY` (darmowy klucz z `airlabs.co` — ok. 1000 zapytań/mies. bez karty płatniczej; zwraca tablicę przylotów i opóźnienia dla `POZ`)
    - opcjonalnie `FR24_API_TOKEN` (oficjalny klucz API Flightradar24)
-   - opcjonalnie `LAWICA_JSON_URL` (jeśli tablica lotniska ładuje dane z osobnego endpointu JSON)
-3. Gotowy harmonogram w `.github/workflows/check_flights.yml` będzie sprawdzał loty co 10 minut w ciągu dnia.
+3. Gotowy harmonogram w `.github/workflows/check_flights.yml` sprawdza przyloty co 30 minut w ciągu dnia (ok. 32 zapytania/dzień, mieści się w darmowym limicie AirLabs). Możesz też w zakładce **Actions** uruchomić tryb testowy (`demo: true`), żeby od razu sprawdzić powiadomienie na telefonie.
 
-## Uwaga o źródłach danych (Flightradar24 + Ławica)
-- **Flightradar24**: Strona WWW Flightradar24 jest chroniona przed automatycznym scrapingiem. Program korzysta z **oficjalnego API Flightradar24** (`FR24_API_TOKEN`) oraz opcjonalnie z darmowego **OpenSky Network**, bez omijania zabezpieczeń.
-- **Strona lotniska Poznań-Ławica**: `LawicaWebsiteSource` obsługuje zarówno HTML, jak i JSON (`lawica_json_url`). Jeśli strona lotniska renderuje tablicę przylotów przez JavaScript, wskaż w `lawica_json_url` adres JSON z zakładki Network przeglądarki.
+## Uwaga o źródłach danych (AirLabs + Flightradar24 + Ławica)
+- **AirLabs (`AIRLABS_API_KEY`)**: najprostsze darmowe źródło z rozkładem przylotów i opóźnieniami dla `POZ`.
+- **Flightradar24 (`FR24_API_TOKEN`)**: strona WWW Flightradar24 jest chroniona przed automatycznym scrapingiem, więc program korzysta z oficjalnego API Flightradar24.
+- **Strona lotniska Poznań-Ławica**: `poznanairport.pl` używa ochrony anty-botowej Cloudflare, dlatego domyślnie w chmurze ten adapter jest wyłączony (można go włączyć ręcznie lub podać własny `LAWICA_JSON_URL`).
