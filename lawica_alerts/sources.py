@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .models import FlightArrival, FlightStatus
+from .models import FlightArrival, FlightStatus, format_origin_label
 
 
 USER_AGENT = "LawicaDriverAlerts/1.0 (+https://github.com/local/lawica-driver-alerts)"
@@ -254,7 +254,8 @@ class AirLabsSource:
 
     def parse_response(self, payload: dict[str, Any], now: datetime) -> list[FlightArrival]:
         items = payload.get("response", []) if isinstance(payload, dict) else []
-        flights: list[FlightArrival] = []
+        operating_candidates: list[FlightArrival] = []
+        codeshare_candidates: list[FlightArrival] = []
         for item in items:
             if not isinstance(item, dict):
                 continue
@@ -276,20 +277,23 @@ class AirLabsSource:
                 status = _map_status(raw_status, scheduled, estimated)
 
             origin_iata = str(item.get("dep_iata") or "").upper()
-            flights.append(
-                FlightArrival(
-                    flight_number=flight_no,
-                    airline=str(item.get("airline_iata") or ""),
-                    origin=origin_iata,
-                    origin_iata=origin_iata,
-                    scheduled_time=scheduled,
-                    estimated_time=estimated,
-                    status=status,
-                    aircraft_type=str(item.get("aircraft_icao") or ""),
-                    source="airlabs",
-                )
+            arrival = FlightArrival(
+                flight_number=flight_no,
+                airline=str(item.get("airline_iata") or ""),
+                origin=format_origin_label("", origin_iata),
+                origin_iata=origin_iata,
+                scheduled_time=scheduled,
+                estimated_time=estimated,
+                status=status,
+                aircraft_type=str(item.get("aircraft_icao") or ""),
+                source="airlabs",
             )
-        return flights
+            if item.get("cs_flight_iata") or item.get("cs_flight_icao"):
+                codeshare_candidates.append(arrival)
+            else:
+                operating_candidates.append(arrival)
+
+        return deduplicate_codeshares(operating_candidates + codeshare_candidates)
 
     def fetch(self, now: datetime) -> list[FlightArrival]:
         if not self.api_key:
@@ -460,6 +464,50 @@ class DemoSource:
         ]
 
 
+PRIMARY_POZ_CARRIERS = ("FR", "W6", "LO", "LH", "KL", "ENT", "QS", "SK", "OS", "LX")
+
+
+def _carrier_rank(flight: FlightArrival) -> tuple[int, str]:
+    code = flight.normalized_flight_number
+    for idx, prefix in enumerate(PRIMARY_POZ_CARRIERS):
+        if code.startswith(prefix):
+            return (idx, code)
+    return (len(PRIMARY_POZ_CARRIERS), code)
+
+
+def deduplicate_codeshares(flights: list[FlightArrival]) -> list[FlightArrival]:
+    """Collapse codeshare marketing flights sharing origin and scheduled arrival time."""
+    by_physical: dict[tuple[str, str], FlightArrival] = {}
+    passthrough: list[FlightArrival] = []
+
+    for flight in flights:
+        origin_code = flight.origin_iata.upper().strip()
+        if not origin_code:
+            passthrough.append(flight)
+            continue
+        key = (origin_code, flight.scheduled_time.strftime("%Y%m%d%H%M"))
+        existing = by_physical.get(key)
+        if existing is None:
+            by_physical[key] = flight
+            continue
+        # Prefer operating/primary POZ carrier, preserving richer fields.
+        if _carrier_rank(flight) < _carrier_rank(existing):
+            if not flight.aircraft_type and existing.aircraft_type:
+                flight.aircraft_type = existing.aircraft_type
+            if flight.estimated_time is None and existing.estimated_time is not None:
+                flight.estimated_time = existing.estimated_time
+            by_physical[key] = flight
+        else:
+            if not existing.aircraft_type and flight.aircraft_type:
+                existing.aircraft_type = flight.aircraft_type
+            if existing.estimated_time is None and flight.estimated_time is not None:
+                existing.estimated_time = flight.estimated_time
+
+    combined = list(by_physical.values()) + passthrough
+    combined.sort(key=lambda f: f.effective_time)
+    return combined
+
+
 def merge_sources(
     primary: list[FlightArrival],
     secondary: list[FlightArrival],
@@ -483,8 +531,7 @@ def merge_sources(
             match.status = sec.status
         match.source = f"{match.source}+{sec.source}"
 
-    merged.sort(key=lambda f: f.effective_time)
-    return merged
+    return deduplicate_codeshares(merged)
 
 
 def _find_matching_flight(

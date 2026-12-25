@@ -220,11 +220,61 @@ class LawicaAlertsTests(unittest.TestCase):
         }
         flights = AirLabsSource("dummy-key").parse_response(payload, self.now)
         self.assertEqual(len(flights), 2)
-        self.assertEqual(flights[0].normalized_flight_number, "FR1234")
-        self.assertEqual(flights[0].origin_iata, "STN")
-        self.assertEqual(flights[0].delay_minutes, 20)
-        self.assertEqual(flights[0].status, FlightStatus.EN_ROUTE)
-        self.assertEqual(flights[1].status, FlightStatus.SCHEDULED)
+        self.assertEqual(flights[0].normalized_flight_number, "LO3945")
+        self.assertEqual(flights[0].status, FlightStatus.SCHEDULED)
+        self.assertEqual(flights[1].normalized_flight_number, "FR1234")
+        self.assertEqual(flights[1].origin_iata, "STN")
+        self.assertEqual(flights[1].origin, "Londyn Stansted (STN)")
+        self.assertEqual(flights[1].delay_minutes, 20)
+        self.assertEqual(flights[1].status, FlightStatus.EN_ROUTE)
+
+    def test_airlabs_deduplicates_codeshare_flights_for_same_plane(self) -> None:
+        payload = {
+            "response": [
+                {
+                    "flight_iata": "AF3227",
+                    "airline_iata": "AF",
+                    "dep_iata": "AMS",
+                    "arr_time": "2026-12-25 22:25",
+                    "cs_flight_iata": "KL1335",
+                    "status": "scheduled",
+                },
+                {
+                    "flight_iata": "DL9383",
+                    "airline_iata": "DL",
+                    "dep_iata": "AMS",
+                    "arr_time": "2026-12-25 22:25",
+                    "cs_flight_iata": "KL1335",
+                    "status": "scheduled",
+                },
+                {
+                    "flight_iata": "KL1335",
+                    "airline_iata": "KL",
+                    "dep_iata": "AMS",
+                    "arr_time": "2026-12-25 22:25",
+                    "status": "scheduled",
+                },
+                {
+                    "flight_iata": "SK8170",
+                    "airline_iata": "SK",
+                    "dep_iata": "WAW",
+                    "arr_time": "2026-12-26 00:05",
+                    "status": "scheduled",
+                },
+                {
+                    "flight_iata": "LO3941",
+                    "airline_iata": "LO",
+                    "dep_iata": "WAW",
+                    "arr_time": "2026-12-26 00:05",
+                    "status": "scheduled",
+                },
+            ]
+        }
+        flights = AirLabsSource("dummy-key").parse_response(payload, self.now)
+        self.assertEqual(len(flights), 2)
+        self.assertEqual([f.normalized_flight_number for f in flights], ["KL1335", "LO3941"])
+        self.assertEqual(flights[0].origin, "Amsterdam (AMS)")
+        self.assertEqual(flights[1].origin, "Warszawa (WAW)")
 
     def test_state_store_roundtrip_and_ttl_pruning(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

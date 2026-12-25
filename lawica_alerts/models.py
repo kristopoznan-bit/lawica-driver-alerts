@@ -54,6 +54,88 @@ AIRCRAFT_SEAT_ESTIMATES = {
 }
 
 
+ORIGIN_CITY_NAMES = {
+    "WAW": "Warszawa",
+    "AMS": "Amsterdam",
+    "FRA": "Frankfurt",
+    "MUC": "Monachium",
+    "CPH": "Kopenhaga",
+    "OSL": "Oslo",
+    "TRF": "Oslo Torp",
+    "ARN": "Sztokholm",
+    "STN": "Londyn Stansted",
+    "LTN": "Londyn Luton",
+    "LGW": "Londyn Gatwick",
+    "LHR": "Londyn Heathrow",
+    "MAN": "Manchester",
+    "BHX": "Birmingham",
+    "EDI": "Edynburg",
+    "BRS": "Bristol",
+    "LBA": "Leeds",
+    "DUB": "Dublin",
+    "CDG": "Paryż",
+    "BVA": "Paryż Beauvais",
+    "BRU": "Bruksela",
+    "CRL": "Bruksela Charleroi",
+    "EIN": "Eindhoven",
+    "BGY": "Mediolan Bergamo",
+    "CIA": "Rzym Ciampino",
+    "FCO": "Rzym Fiumicino",
+    "BRI": "Bari",
+    "PMO": "Palermo",
+    "CAG": "Cagliari",
+    "PSA": "Piza",
+    "VCE": "Wenecja",
+    "TSF": "Wenecja Treviso",
+    "BCN": "Barcelona",
+    "ALC": "Alicante",
+    "AGP": "Malaga",
+    "PMI": "Palma de Mallorca",
+    "VLC": "Walencja",
+    "TFS": "Teneryfa",
+    "LPA": "Gran Canaria",
+    "LIS": "Lizbona",
+    "OPO": "Porto",
+    "PRG": "Praga",
+    "BLL": "Billund",
+    "GOT": "Göteborg",
+    "HEL": "Helsinki",
+    "KEF": "Reykjavik",
+    "ZAD": "Zadar",
+    "SPU": "Split",
+    "DBV": "Dubrownik",
+    "CHQ": "Chania",
+    "HER": "Heraklion",
+    "RHO": "Rodos",
+    "CFU": "Korfu",
+    "ZTH": "Zakynthos",
+    "LCA": "Larnaka",
+    "PFO": "Pafos",
+    "MLA": "Malta",
+    "AYT": "Antalya",
+    "BJV": "Bodrum",
+    "DLM": "Dalaman",
+    "IST": "Stambuł",
+    "HRG": "Hurghada",
+    "SSH": "Sharm El Sheikh",
+    "RMF": "Marsa Alam",
+    "MIR": "Monastyr",
+    "NBE": "Enfidha",
+    "DXB": "Dubaj",
+    "KUT": "Kutaisi",
+    "TIA": "Tirana",
+    "TLV": "Tel Awiw",
+}
+
+
+def format_origin_label(origin: str, origin_iata: str) -> str:
+    code = origin_iata.upper().strip()
+    city = ORIGIN_CITY_NAMES.get(code)
+    if city:
+        return f"{city} ({code})"
+    return origin or code
+
+
 @dataclass(frozen=True)
 class DriverConfig:
     airport_iata: str = "POZ"
