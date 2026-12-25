@@ -28,7 +28,8 @@
     "ntfy": {
       "enabled": true,
       "server": "https://ntfy.sh",
-      "topic": "lawica-kierowca-zmien-ten-kod"
+      "topic": "lawica-kierowca-zmien-ten-kod",
+      "dashboard_url": ""
     },
     "telegram": {
       "enabled": false,

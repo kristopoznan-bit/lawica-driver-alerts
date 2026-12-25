@@ -40,17 +40,24 @@ def parse_args() -> argparse.Namespace:
         default=300,
         help="Co ile sekund sprawdzac loty w trybie --watch (domyslnie: 300)",
     )
+    parser.add_argument(
+        "--html-out",
+        default="",
+        help="Sciezka do wygenerowania mobilnej tablicy HTML (np. _site/index.html)",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    html_out = args.html_out or None
     if args.watch:
         watch_loop(
             config_path=args.config,
             interval_seconds=args.interval,
             demo=args.demo,
             dry_run=args.dry_run,
+            html_out=html_out,
         )
     else:
         run_once(
@@ -58,6 +65,7 @@ def main() -> None:
             demo=args.demo,
             daily_summary=args.summary,
             dry_run=args.dry_run,
+            html_out=html_out,
         )
 
 

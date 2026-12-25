@@ -34,10 +34,17 @@ class ConsoleNotifier:
 class NtfyNotifier:
     """Sends UTF-8 push notifications to Android/iPhone via ntfy JSON API."""
 
-    def __init__(self, topic: str, server: str = "https://ntfy.sh", timeout: int = 10) -> None:
+    def __init__(
+        self,
+        topic: str,
+        server: str = "https://ntfy.sh",
+        timeout: int = 10,
+        click_url: str = "",
+    ) -> None:
         self.topic = topic.strip().lstrip("/")
         self.server = server.rstrip("/")
         self.timeout = timeout
+        self.click_url = click_url.strip()
 
     def build_payload(self, event: AlertEvent) -> dict:
         payload: dict = {
@@ -48,6 +55,15 @@ class NtfyNotifier:
         }
         if event.tags:
             payload["tags"] = event.tags
+        if self.click_url:
+            payload["click"] = self.click_url
+            payload["actions"] = [
+                {
+                    "action": "view",
+                    "label": "Tablica przylotów",
+                    "url": self.click_url,
+                }
+            ]
         return payload
 
     def send(self, event: AlertEvent) -> None:

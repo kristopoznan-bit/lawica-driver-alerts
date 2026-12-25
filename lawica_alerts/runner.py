@@ -9,6 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .analyzer import build_alerts, build_daily_summary
+from .dashboard import write_dashboard
 from .models import AlertEvent, DriverConfig, FlightArrival
 from .notifier import ConsoleNotifier, Notifier, NtfyNotifier, TelegramNotifier, TermuxNotifier
 from .sources import (
@@ -81,8 +82,11 @@ def build_notifiers(raw: dict[str, Any], dry_run: bool = False) -> list[Notifier
     ntfy_cfg = notif_cfg.get("ntfy", {})
     ntfy_topic = os.getenv("NTFY_TOPIC") or ntfy_cfg.get("topic", "")
     ntfy_server = os.getenv("NTFY_SERVER") or ntfy_cfg.get("server", "https://ntfy.sh")
+    dashboard_url = os.getenv("DASHBOARD_URL") or ntfy_cfg.get("dashboard_url", "")
     if (ntfy_cfg.get("enabled") or os.getenv("NTFY_TOPIC")) and ntfy_topic:
-        notifiers.append(NtfyNotifier(topic=ntfy_topic, server=ntfy_server))
+        notifiers.append(
+            NtfyNotifier(topic=ntfy_topic, server=ntfy_server, click_url=dashboard_url)
+        )
 
     tg_cfg = notif_cfg.get("telegram", {})
     tg_token = os.getenv("TELEGRAM_BOT_TOKEN") or tg_cfg.get("bot_token", "")
@@ -168,21 +172,27 @@ def run_once(
     demo: bool = False,
     daily_summary: bool = False,
     dry_run: bool = False,
+    html_out: str | Path | None = None,
 ) -> list[AlertEvent]:
     raw = load_config(config_path)
     config = build_driver_config(raw)
     now = current_warsaw_time()
 
-    if not demo and is_quiet_hours(now, config):
-        return []
-
     state_file = raw.get("state_file", "state.json")
     store = AlertStateStore(state_file)
     prev_flights, sent_alerts = store.load()
 
+    if not demo and is_quiet_hours(now, config):
+        if html_out:
+            write_dashboard(html_out, prev_flights, now, config, is_demo=False)
+        return []
+
     current_flights, errors = fetch_all_flights(raw, now, demo=demo)
     for err in errors:
         print(f"[WARN] {err}")
+
+    if html_out:
+        write_dashboard(html_out, current_flights, now, config, is_demo=demo)
 
     events: list[AlertEvent]
     if daily_summary:
@@ -209,7 +219,13 @@ def watch_loop(
     interval_seconds: int = 300,
     demo: bool = False,
     dry_run: bool = False,
+    html_out: str | Path | None = None,
 ) -> None:
     while True:
-        run_once(config_path=config_path, demo=demo, dry_run=dry_run)
+        run_once(
+            config_path=config_path,
+            demo=demo,
+            dry_run=dry_run,
+            html_out=html_out,
+        )
         time.sleep(interval_seconds)

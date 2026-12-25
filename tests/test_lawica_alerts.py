@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from lawica_alerts.analyzer import build_alerts, build_daily_summary, detect_waves
+from lawica_alerts.dashboard import render_dashboard_html
 from lawica_alerts.models import DriverConfig, FlightArrival, FlightStatus, WavePriority
 from lawica_alerts.notifier import NtfyNotifier, TelegramNotifier, TermuxNotifier
 from lawica_alerts.runner import run_once
@@ -269,8 +270,10 @@ class LawicaAlertsTests(unittest.TestCase):
             self.now,
             self.config,
         )
-        ntfy_payload = NtfyNotifier("test-topic").build_payload(summary)
+        ntfy_payload = NtfyNotifier("test-topic", click_url="https://example.com/").build_payload(summary)
         self.assertEqual(ntfy_payload["topic"], "test-topic")
+        self.assertEqual(ntfy_payload["click"], "https://example.com/")
+        self.assertEqual(ntfy_payload["actions"][0]["label"], "Tablica przylotów")
         self.assertIn("Ławica", ntfy_payload["title"])
         json.dumps(ntfy_payload, ensure_ascii=False).encode("utf-8")
 
@@ -295,6 +298,34 @@ class LawicaAlertsTests(unittest.TestCase):
         )
         self.assertEqual(len(summary_events), 1)
         self.assertEqual(summary_events[0].kind, "DAILY_BRIEF")
+
+    def test_dashboard_html_renders_flights_waves_and_escapes_html(self) -> None:
+        flights = [
+            FlightArrival(
+                flight_number="FR1234",
+                airline="Ryanair",
+                origin="<script>Londyn</script>",
+                origin_iata="STN",
+                scheduled_time=self.now + timedelta(minutes=15),
+                estimated_time=self.now + timedelta(minutes=30),
+                status=FlightStatus.DELAYED,
+            ),
+            FlightArrival(
+                flight_number="LO3945",
+                airline="LOT",
+                origin="Warszawa",
+                origin_iata="WAW",
+                scheduled_time=self.now + timedelta(minutes=45),
+                status=FlightStatus.EN_ROUTE,
+            ),
+        ]
+        html_doc = render_dashboard_html(flights, self.now, self.config, is_demo=True)
+        self.assertIn("POZ Poznań–Ławica", html_doc)
+        self.assertIn("TRYB DEMO", html_doc)
+        self.assertIn("FR1234", html_doc)
+        self.assertIn("&lt;script&gt;Londyn&lt;/script&gt;", html_doc)
+        self.assertNotIn("<script>Londyn</script>", html_doc)
+        self.assertIn("Podstaw się", html_doc)
 
 
 if __name__ == "__main__":

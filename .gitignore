@@ -2,4 +2,5 @@ __pycache__/
 *.py[cod]
 config.json
 state.json
+_site/
 .venv/
