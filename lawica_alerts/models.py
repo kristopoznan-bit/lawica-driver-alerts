@@ -30,6 +30,36 @@ def to_warsaw_naive(dt: datetime) -> datetime:
         return (utc_dt + timedelta(hours=offset_hours)).replace(tzinfo=None)
 
 
+def next_day_horizon(now: datetime, end_hour: int = 2) -> datetime:
+    """Return 02:00 of the next calendar day as the driver's operational cutoff."""
+    return (now + timedelta(days=1)).replace(
+        hour=end_hour,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+
+
+def wide_lookahead_config(config: "DriverConfig", now: datetime) -> "DriverConfig":
+    """Return a config whose lookahead covers arrivals until 02:00 the next day."""
+    minutes_until_cutoff = int((next_day_horizon(now) - now).total_seconds() // 60) + 60
+    return DriverConfig(
+        airport_iata=config.airport_iata,
+        airport_icao=config.airport_icao,
+        wave_window_minutes=config.wave_window_minutes,
+        min_flights_in_wave=config.min_flights_in_wave,
+        min_passengers_for_high_wave=config.min_passengers_for_high_wave,
+        lead_minutes_before_exit=config.lead_minutes_before_exit,
+        schengen_exit_delay_minutes=config.schengen_exit_delay_minutes,
+        non_schengen_exit_delay_minutes=config.non_schengen_exit_delay_minutes,
+        significant_delay_change_minutes=config.significant_delay_change_minutes,
+        lookahead_minutes=max(config.lookahead_minutes, minutes_until_cutoff),
+        quiet_hours_start=config.quiet_hours_start,
+        quiet_hours_end=config.quiet_hours_end,
+        non_schengen_iata_codes=config.non_schengen_iata_codes,
+    )
+
+
 class FlightStatus(str, Enum):
     SCHEDULED = "scheduled"
     EN_ROUTE = "en_route"

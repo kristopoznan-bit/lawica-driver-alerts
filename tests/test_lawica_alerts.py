@@ -429,6 +429,40 @@ class LawicaAlertsTests(unittest.TestCase):
         self.assertEqual(f.delay_minutes, 25)
         self.assertEqual(f.passenger_exit_time(self.config), datetime(2026, 12, 26, 18, 40))
 
+    def test_dashboard_and_summary_cover_until_2am_next_day(self) -> None:
+        morning = datetime(2026, 12, 26, 7, 15)
+        flights = [
+            FlightArrival(
+                flight_number="FR1001",
+                airline="Ryanair",
+                origin="Alicante (ALC)",
+                origin_iata="ALC",
+                scheduled_time=datetime(2026, 12, 26, 22, 30),
+            ),
+            FlightArrival(
+                flight_number="LO3941",
+                airline="LOT",
+                origin="Warszawa (WAW)",
+                origin_iata="WAW",
+                scheduled_time=datetime(2026, 12, 27, 1, 45),
+            ),
+            FlightArrival(
+                flight_number="W61901",
+                airline="Wizz Air",
+                origin="Kutaisi (KUT)",
+                origin_iata="KUT",
+                scheduled_time=datetime(2026, 12, 27, 2, 15),
+            ),
+        ]
+        html_doc = render_dashboard_html(flights, morning, self.config)
+        self.assertIn("FR1001", html_doc)
+        self.assertIn("LO3941", html_doc)
+        self.assertNotIn("W61901", html_doc)
+
+        summary = build_daily_summary(flights, morning, self.config)
+        self.assertIn("LO3941", summary.message)
+        self.assertNotIn("W61901", summary.message)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,8 @@ from .models import (
     WavePriority,
     format_airline_label,
     format_origin_label,
+    next_day_horizon,
+    wide_lookahead_config,
 )
 
 
@@ -30,24 +32,6 @@ def _is_non_schengen(flight: FlightArrival, config: DriverConfig) -> bool:
     if flight.is_non_schengen is not None:
         return flight.is_non_schengen
     return flight.origin_iata.upper().strip() in config.non_schengen_iata_codes
-
-
-def _wide_wave_config(config: DriverConfig) -> DriverConfig:
-    return DriverConfig(
-        airport_iata=config.airport_iata,
-        airport_icao=config.airport_icao,
-        wave_window_minutes=config.wave_window_minutes,
-        min_flights_in_wave=config.min_flights_in_wave,
-        min_passengers_for_high_wave=config.min_passengers_for_high_wave,
-        lead_minutes_before_exit=config.lead_minutes_before_exit,
-        schengen_exit_delay_minutes=config.schengen_exit_delay_minutes,
-        non_schengen_exit_delay_minutes=config.non_schengen_exit_delay_minutes,
-        significant_delay_change_minutes=config.significant_delay_change_minutes,
-        lookahead_minutes=720,
-        quiet_hours_start=config.quiet_hours_start,
-        quiet_hours_end=config.quiet_hours_end,
-        non_schengen_iata_codes=config.non_schengen_iata_codes,
-    )
 
 
 def _split_origin_parts(flight: FlightArrival) -> tuple[str, str]:
@@ -127,7 +111,7 @@ def _render_hero(
     <section class="hero hero-calm">
       <div class="hero-row"><span class="hero-tag">BRAK LOTÓW</span></div>
       <h1>Brak nadchodzących przylotów</h1>
-      <div class="hero-sub">Brak zaplanowanych przylotów na POZ w najbliższych 12h.</div>
+      <div class="hero-sub">Brak zaplanowanych przylotów na POZ do 02:00 następnego dnia.</div>
     </section>
     """
 
@@ -218,8 +202,8 @@ def render_dashboard_html(
     config: DriverConfig,
     is_demo: bool = False,
 ) -> str:
-    """Render a Flightradar-inspired mobile arrivals timetable for Poznan-Lawica."""
-    horizon = now + timedelta(hours=12)
+    """Render a Flightradar-inspired mobile arrivals timetable until 02:00 next day."""
+    horizon = next_day_horizon(now)
     recent_cutoff = now - timedelta(minutes=35)
     relevant = [
         f
@@ -228,7 +212,7 @@ def render_dashboard_html(
     ]
     relevant.sort(key=lambda f: f.effective_time)
 
-    wide_cfg = _wide_wave_config(config)
+    wide_cfg = wide_lookahead_config(config, now)
     waves = detect_waves(relevant, now, wide_cfg)
     wave_keys = {
         f"{f.normalized_flight_number}:{f.scheduled_time.strftime('%Y%m%d%H%M')}"
@@ -251,7 +235,7 @@ def render_dashboard_html(
         if is_demo
         else ""
     )
-    updated_str = now.strftime("%d.%m.%Y · %H:%M")
+    updated_str = f'{now.strftime("%d.%m.%Y · %H:%M")} · widok do 02:00'
 
     return f"""<!doctype html>
 <html lang="pl">

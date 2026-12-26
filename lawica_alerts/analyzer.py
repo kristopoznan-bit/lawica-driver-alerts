@@ -10,6 +10,8 @@ from .models import (
     FlightArrival,
     FlightStatus,
     WavePriority,
+    next_day_horizon,
+    wide_lookahead_config,
 )
 
 
@@ -224,25 +226,14 @@ def build_daily_summary(
     event_id: str | None = None,
     priority: str = "low",
 ) -> AlertEvent:
-    """Create a summary of upcoming flights and best arrival waves."""
-    wide_config = DriverConfig(
-        airport_iata=config.airport_iata,
-        airport_icao=config.airport_icao,
-        wave_window_minutes=config.wave_window_minutes,
-        min_flights_in_wave=config.min_flights_in_wave,
-        min_passengers_for_high_wave=config.min_passengers_for_high_wave,
-        lead_minutes_before_exit=config.lead_minutes_before_exit,
-        schengen_exit_delay_minutes=config.schengen_exit_delay_minutes,
-        non_schengen_exit_delay_minutes=config.non_schengen_exit_delay_minutes,
-        significant_delay_change_minutes=config.significant_delay_change_minutes,
-        lookahead_minutes=720,
-        non_schengen_iata_codes=config.non_schengen_iata_codes,
-    )
+    """Create a summary of upcoming flights and best arrival waves until 02:00 next day."""
+    wide_config = wide_lookahead_config(config, now)
+    horizon = next_day_horizon(now)
     active = [
         f
         for f in flights
         if f.status != FlightStatus.CANCELLED
-        and f.effective_time >= now - timedelta(minutes=15)
+        and now - timedelta(minutes=15) <= f.effective_time <= horizon
     ]
     active.sort(key=lambda f: f.effective_time)
     waves = detect_waves(active, now, wide_config)
@@ -252,12 +243,12 @@ def build_daily_summary(
             event_id=event_id or f"summary:{now.strftime('%Y%m%d%H')}",
             kind="DAILY_BRIEF",
             title="POZ Ławica: brak nadchodzących przylotów",
-            message="W najbliższych godzinach brak zaplanowanych przylotów.",
+            message="Brak zaplanowanych przylotów do 02:00 następnego dnia.",
             priority=priority,
             tags=["information_source"],
         )
 
-    lines: list[str] = [f"Aktywne przyloty w kolejnych 12h: {len(active)}"]
+    lines: list[str] = [f"Aktywne przyloty (do 02:00): {len(active)}"]
     if waves:
         lines.append("\nNajlepsze fale (kiedy warto się podstawić):")
         for wave in waves[:5]:
