@@ -156,12 +156,54 @@ ORIGIN_CITY_NAMES = {
 }
 
 
+AIRLINE_NAMES = {
+    "FR": "Ryanair",
+    "W6": "Wizz Air",
+    "W9": "Wizz Air",
+    "W4": "Wizz Air",
+    "LO": "LOT",
+    "LH": "Lufthansa",
+    "KL": "KLM",
+    "WA": "KLM Cityhopper",
+    "AF": "Air France",
+    "DL": "Delta",
+    "SK": "SAS",
+    "OS": "Austrian",
+    "LX": "Swiss",
+    "BA": "British Airways",
+    "ENT": "Enter Air",
+    "E4": "Enter Air",
+    "QS": "Smartwings",
+    "3Z": "Smartwings Poland",
+    "DY": "Norwegian",
+    "HV": "Transavia",
+    "U2": "easyJet",
+    "PC": "Pegasus",
+    "XQ": "SunExpress",
+    "FZ": "flydubai",
+}
+
+
 def format_origin_label(origin: str, origin_iata: str) -> str:
     code = origin_iata.upper().strip()
     city = ORIGIN_CITY_NAMES.get(code)
     if city:
         return f"{city} ({code})"
     return origin or code
+
+
+def format_airline_label(airline: str, flight_number: str = "") -> str:
+    raw = (airline or "").strip()
+    upper = raw.upper()
+    if upper in AIRLINE_NAMES:
+        return AIRLINE_NAMES[upper]
+    if raw and len(raw) > 3:
+        return raw
+    code = "".join(flight_number.upper().split())
+    for prefix in sorted(AIRLINE_NAMES.keys(), key=len, reverse=True):
+        if code.startswith(prefix):
+            return AIRLINE_NAMES[prefix]
+    return raw
 
 
 @dataclass(frozen=True)

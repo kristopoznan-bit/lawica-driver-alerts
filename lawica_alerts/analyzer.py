@@ -86,18 +86,18 @@ def format_flight_line(flight: FlightArrival, config: DriverConfig) -> str:
     exit_str = flight.passenger_exit_time(config).strftime("%H:%M")
     delay = flight.delay_minutes
     if flight.status == FlightStatus.LANDED:
-        status_note = "wylądował"
+        status_note = " [wylądował]"
     elif delay >= 5:
-        status_note = f"+{delay} min opóźn."
+        status_note = f" [+{delay}m]"
     elif delay <= -5:
-        status_note = f"{abs(delay)} min wcześniej"
+        status_note = f" [{delay}m]"
     else:
-        status_note = "planowo"
+        status_note = ""
 
     origin_label = flight.origin or flight.origin_iata or "?"
     return (
-        f"• {flight.normalized_flight_number} ({origin_label}) "
-        f"przylot {eta_str}, wyjście ~{exit_str} [{status_note}]"
+        f"• {eta_str}  {flight.normalized_flight_number} · {origin_label} "
+        f"→ wyjście ~{exit_str}{status_note}"
     )
 
 

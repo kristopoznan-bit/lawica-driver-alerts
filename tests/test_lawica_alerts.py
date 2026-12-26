@@ -360,8 +360,8 @@ class LawicaAlertsTests(unittest.TestCase):
             FlightArrival(
                 flight_number="FR1234",
                 airline="Ryanair",
-                origin="<script>Londyn</script>",
-                origin_iata="STN",
+                origin="<script>TestCity</script>",
+                origin_iata="ZZZ",
                 scheduled_time=self.now + timedelta(minutes=15),
                 estimated_time=self.now + timedelta(minutes=30),
                 status=FlightStatus.DELAYED,
@@ -376,11 +376,11 @@ class LawicaAlertsTests(unittest.TestCase):
             ),
         ]
         html_doc = render_dashboard_html(flights, self.now, self.config, is_demo=True)
-        self.assertIn("POZ Poznań–Ławica", html_doc)
+        self.assertIn("Poznań–Ławica · Przyloty", html_doc)
         self.assertIn("TRYB DEMO", html_doc)
         self.assertIn("FR1234", html_doc)
-        self.assertIn("&lt;script&gt;Londyn&lt;/script&gt;", html_doc)
-        self.assertNotIn("<script>Londyn</script>", html_doc)
+        self.assertIn("&lt;script&gt;TestCity&lt;/script&gt;", html_doc)
+        self.assertNotIn("<script>TestCity</script>", html_doc)
         self.assertIn("Podstaw się", html_doc)
 
     def test_morning_brief_is_emitted_once_per_morning_window(self) -> None:

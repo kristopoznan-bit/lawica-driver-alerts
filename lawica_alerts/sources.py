@@ -9,7 +9,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .models import FlightArrival, FlightStatus, format_origin_label, to_warsaw_naive
+from .models import (
+    FlightArrival,
+    FlightStatus,
+    format_airline_label,
+    format_origin_label,
+    to_warsaw_naive,
+)
 
 
 USER_AGENT = "LawicaDriverAlerts/1.0 (+https://github.com/local/lawica-driver-alerts)"
@@ -282,9 +288,10 @@ class AirLabsSource:
                 status = _map_status(raw_status, scheduled, estimated)
 
             origin_iata = str(item.get("dep_iata") or "").upper()
+            raw_airline = str(item.get("airline_iata") or "")
             arrival = FlightArrival(
                 flight_number=flight_no,
-                airline=str(item.get("airline_iata") or ""),
+                airline=format_airline_label(raw_airline, flight_no),
                 origin=format_origin_label("", origin_iata),
                 origin_iata=origin_iata,
                 scheduled_time=scheduled,
