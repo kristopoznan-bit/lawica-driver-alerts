@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .models import FlightArrival, FlightStatus, format_origin_label
+from .models import FlightArrival, FlightStatus, format_origin_label, to_warsaw_naive
 
 
 USER_AGENT = "LawicaDriverAlerts/1.0 (+https://github.com/local/lawica-driver-alerts)"
@@ -169,7 +169,7 @@ def _parse_iso_or_hhmm(value: str, now: datetime) -> Optional[datetime]:
     try:
         dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
         if dt.tzinfo is not None and now.tzinfo is None:
-            return dt.astimezone().replace(tzinfo=None)
+            return to_warsaw_naive(dt)
         return dt
     except ValueError:
         return _parse_time_on_date(val, now)
@@ -263,7 +263,12 @@ class AirLabsSource:
             if not flight_no:
                 continue
 
-            sched_raw = str(item.get("arr_time") or "")
+            sched_raw = str(
+                item.get("arr_time")
+                or item.get("arr_estimated")
+                or item.get("arr_actual")
+                or ""
+            )
             est_raw = str(item.get("arr_actual") or item.get("arr_estimated") or "")
             scheduled = _parse_iso_or_hhmm(sched_raw.replace(" ", "T"), now)
             if scheduled is None:
@@ -310,6 +315,81 @@ class AirLabsSource:
             err_msg = payload["error"].get("message", str(payload["error"]))
             raise ValueError(f"AirLabs API error: {err_msg}")
         return self.parse_response(payload, now)
+
+
+class AeroDataBoxSource:
+    """AeroDataBox FIDS API via RapidAPI (better coverage for charter flights)."""
+
+    API_HOST = "aerodatabox.p.rapidapi.com"
+
+    def __init__(self, api_key: str, airport_icao: str = "EPPO") -> None:
+        self.api_key = api_key.strip()
+        self.airport_icao = airport_icao.upper().strip()
+
+    def parse_response(self, payload: dict[str, Any], now: datetime) -> list[FlightArrival]:
+        items = payload.get("arrivals", []) if isinstance(payload, dict) else []
+        flights: list[FlightArrival] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            flight_no = str(item.get("number") or "").strip()
+            if not flight_no:
+                continue
+
+            movement = item.get("arrival") or {}
+            sched_dict = movement.get("scheduledTime") or {}
+            rev_dict = movement.get("revisedTime") or movement.get("predictedTime") or {}
+            sched_raw = str(sched_dict.get("local") or sched_dict.get("utc") or "")
+            est_raw = str(rev_dict.get("local") or rev_dict.get("utc") or "")
+
+            scheduled = _parse_iso_or_hhmm(sched_raw, now) or _parse_iso_or_hhmm(est_raw, now)
+            if scheduled is None:
+                continue
+            estimated = _parse_iso_or_hhmm(est_raw, now) if est_raw else None
+
+            dep_airport = (item.get("departure") or {}).get("airport") or {}
+            origin_iata = str(dep_airport.get("iata") or "").upper()
+            origin_name = str(dep_airport.get("name") or "")
+            airline_name = str((item.get("airline") or {}).get("name") or "")
+            aircraft_model = str((item.get("aircraft") or {}).get("model") or "")
+            status = _map_status(str(item.get("status") or ""), scheduled, estimated)
+
+            flights.append(
+                FlightArrival(
+                    flight_number=flight_no,
+                    airline=airline_name,
+                    origin=format_origin_label(origin_name, origin_iata),
+                    origin_iata=origin_iata,
+                    scheduled_time=scheduled,
+                    estimated_time=estimated,
+                    status=status,
+                    aircraft_type=aircraft_model,
+                    source="aerodatabox",
+                )
+            )
+        return deduplicate_codeshares(flights)
+
+    def fetch(self, now: datetime) -> list[FlightArrival]:
+        if not self.api_key:
+            return []
+        params = urlencode(
+            {
+                "offsetMinutes": -60,
+                "durationMinutes": 720,
+                "direction": "Arrival",
+                "withLeg": "true",
+                "withCancelled": "true",
+                "withCodeshared": "false",
+            }
+        )
+        url = f"https://{self.API_HOST}/flights/airports/icao/{self.airport_icao}?{params}"
+        headers = {
+            "X-RapidAPI-Key": self.api_key,
+            "X-RapidAPI-Host": self.API_HOST,
+            "Accept": "application/json",
+        }
+        raw = _http_get_text(url, headers=headers)
+        return self.parse_response(json.loads(raw), now)
 
 
 class FlightradarOfficialSource:

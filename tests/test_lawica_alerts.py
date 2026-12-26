@@ -11,7 +11,13 @@ from lawica_alerts.dashboard import render_dashboard_html
 from lawica_alerts.models import DriverConfig, FlightArrival, FlightStatus, WavePriority
 from lawica_alerts.notifier import NtfyNotifier, TelegramNotifier, TermuxNotifier
 from lawica_alerts.runner import run_once
-from lawica_alerts.sources import AirLabsSource, merge_sources, parse_lawica_html, parse_lawica_json
+from lawica_alerts.sources import (
+    AeroDataBoxSource,
+    AirLabsSource,
+    merge_sources,
+    parse_lawica_html,
+    parse_lawica_json,
+)
 from lawica_alerts.state import AlertStateStore
 
 
@@ -398,6 +404,30 @@ class LawicaAlertsTests(unittest.TestCase):
 
         afternoon_alerts = build_alerts([], flights, self.now, self.config)
         self.assertFalse(any(a.kind == "DAILY_BRIEF" for a in afternoon_alerts))
+
+    def test_aerodatabox_parses_charter_flight_and_non_schengen_exit(self) -> None:
+        payload = {
+            "arrivals": [
+                {
+                    "number": "ENT1144",
+                    "status": "Expected",
+                    "airline": {"name": "Enter Air"},
+                    "aircraft": {"model": "Boeing 737-800"},
+                    "departure": {"airport": {"iata": "BJL", "name": "Banjul"}},
+                    "arrival": {
+                        "scheduledTime": {"local": "2026-12-26 17:45+01:00"},
+                        "revisedTime": {"local": "2026-12-26 18:10+01:00"},
+                    },
+                }
+            ]
+        }
+        flights = AeroDataBoxSource("dummy-key").parse_response(payload, self.now)
+        self.assertEqual(len(flights), 1)
+        f = flights[0]
+        self.assertEqual(f.normalized_flight_number, "ENT1144")
+        self.assertEqual(f.origin, "Bandżul (BJL)")
+        self.assertEqual(f.delay_minutes, 25)
+        self.assertEqual(f.passenger_exit_time(self.config), datetime(2026, 12, 26, 18, 40))
 
 
 if __name__ == "__main__":

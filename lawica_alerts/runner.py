@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import time
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .analyzer import build_alerts, build_daily_summary
 from .dashboard import write_dashboard
-from .models import AlertEvent, DriverConfig, FlightArrival
+from .models import AlertEvent, DriverConfig, FlightArrival, to_warsaw_naive
 from .notifier import ConsoleNotifier, Notifier, NtfyNotifier, TelegramNotifier, TermuxNotifier
 from .sources import (
+    AeroDataBoxSource,
     AirLabsSource,
     DemoSource,
     FlightradarOfficialSource,
@@ -24,24 +24,8 @@ from .sources import (
 from .state import AlertStateStore
 
 
-def _last_sunday_utc(year: int, month: int) -> datetime:
-    if month == 12:
-        last_day = datetime(year, 12, 31, 1, 0, tzinfo=timezone.utc)
-    else:
-        last_day = datetime(year, month + 1, 1, 1, 0, tzinfo=timezone.utc) - timedelta(days=1)
-    offset = (last_day.weekday() + 1) % 7
-    return last_day - timedelta(days=offset)
-
-
 def current_warsaw_time() -> datetime:
-    try:
-        return datetime.now(ZoneInfo("Europe/Warsaw")).replace(tzinfo=None)
-    except ZoneInfoNotFoundError:
-        utc_now = datetime.now(timezone.utc)
-        dst_start = _last_sunday_utc(utc_now.year, 3)
-        dst_end = _last_sunday_utc(utc_now.year, 10)
-        offset_hours = 2 if dst_start <= utc_now < dst_end else 1
-        return (utc_now + timedelta(hours=offset_hours)).replace(tzinfo=None)
+    return to_warsaw_naive(datetime.now(timezone.utc))
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
@@ -144,6 +128,17 @@ def fetch_all_flights(raw: dict[str, Any], now: datetime, demo: bool = False) ->
         if err:
             errors.append(err)
         primary = merge_sources(primary, al_flights) if primary else al_flights
+
+    adb_key = os.getenv("AERODATABOX_API_KEY") or src_cfg.get("aerodatabox_api_key", "")
+    if (src_cfg.get("aerodatabox_enabled") or adb_key) and adb_key:
+        adb = AeroDataBoxSource(
+            api_key=adb_key,
+            airport_icao=raw.get("driver", {}).get("airport_icao", "EPPO"),
+        )
+        adb_flights, err = safe_fetch("aerodatabox", adb, now)
+        if err:
+            errors.append(err)
+        primary = merge_sources(primary, adb_flights) if primary else adb_flights
 
     fr24_token = os.getenv("FR24_API_TOKEN") or src_cfg.get("fr24_api_token", "")
     if (src_cfg.get("fr24_enabled") or fr24_token) and fr24_token:

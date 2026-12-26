@@ -16,6 +16,8 @@
   "sources": {
     "airlabs_enabled": false,
     "airlabs_api_key": "",
+    "aerodatabox_enabled": false,
+    "aerodatabox_api_key": "",
     "lawica_enabled": false,
     "lawica_url": "https://poznanairport.pl/",
     "lawica_json_url": "",

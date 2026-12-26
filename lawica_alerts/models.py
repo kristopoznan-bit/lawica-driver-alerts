@@ -1,9 +1,33 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+def _last_sunday_utc(year: int, month: int) -> datetime:
+    if month == 12:
+        last_day = datetime(year, 12, 31, 1, 0, tzinfo=timezone.utc)
+    else:
+        last_day = datetime(year, month + 1, 1, 1, 0, tzinfo=timezone.utc) - timedelta(days=1)
+    offset = (last_day.weekday() + 1) % 7
+    return last_day - timedelta(days=offset)
+
+
+def to_warsaw_naive(dt: datetime) -> datetime:
+    """Convert an aware or UTC/local datetime to naive Europe/Warsaw wall-clock time."""
+    if dt.tzinfo is None:
+        return dt
+    try:
+        return dt.astimezone(ZoneInfo("Europe/Warsaw")).replace(tzinfo=None)
+    except ZoneInfoNotFoundError:
+        utc_dt = dt.astimezone(timezone.utc)
+        dst_start = _last_sunday_utc(utc_dt.year, 3)
+        dst_end = _last_sunday_utc(utc_dt.year, 10)
+        offset_hours = 2 if dst_start <= utc_dt < dst_end else 1
+        return (utc_dt + timedelta(hours=offset_hours)).replace(tzinfo=None)
 
 
 class FlightStatus(str, Enum):
@@ -23,11 +47,12 @@ class WavePriority(str, Enum):
 # Airports outside the Schengen Area typically add passport control time at POZ.
 NON_SCHENGEN_AIRPORTS = {
     "STN", "LTN", "LGW", "LHR", "MAN", "BHX", "EDI", "BRS", "LBA",  # UK
-    "DUB",  # Ireland
+    "DUB", "SNN", "ORK",  # Ireland
     "AYT", "BJV", "DLM", "ADB", "IST",  # Turkey
     "HRG", "SSH", "RMF", "CAI",  # Egypt
     "MIR", "NBE", "TUN",  # Tunisia
     "DXB", "SHJ", "AUH",  # UAE
+    "BJL",  # Gambia
     "TIA",  # Albania
     "KUT",  # Georgia
     "TLV",  # Israel
@@ -73,6 +98,9 @@ ORIGIN_CITY_NAMES = {
     "BRS": "Bristol",
     "LBA": "Leeds",
     "DUB": "Dublin",
+    "SNN": "Shannon",
+    "ORK": "Cork",
+    "BJL": "Bandżul",
     "CDG": "Paryż",
     "BVA": "Paryż Beauvais",
     "BRU": "Bruksela",
