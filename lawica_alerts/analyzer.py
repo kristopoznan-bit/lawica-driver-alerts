@@ -204,6 +204,16 @@ def build_alerts(
                 )
             )
 
+    if 5 <= now.hour < 11:
+        morning_event = build_daily_summary(
+            current_flights,
+            now,
+            config,
+            event_id=f"morning_brief:{now.strftime('%Y%m%d')}",
+            priority="default",
+        )
+        alerts.append(morning_event)
+
     return alerts
 
 
@@ -211,6 +221,8 @@ def build_daily_summary(
     flights: Iterable[FlightArrival],
     now: datetime,
     config: DriverConfig,
+    event_id: str | None = None,
+    priority: str = "low",
 ) -> AlertEvent:
     """Create a summary of upcoming flights and best arrival waves."""
     wide_config = DriverConfig(
@@ -237,11 +249,11 @@ def build_daily_summary(
 
     if not active:
         return AlertEvent(
-            event_id=f"summary:{now.strftime('%Y%m%d%H')}",
+            event_id=event_id or f"summary:{now.strftime('%Y%m%d%H')}",
             kind="DAILY_BRIEF",
             title="POZ Ławica: brak nadchodzących przylotów",
             message="W najbliższych godzinach brak zaplanowanych przylotów.",
-            priority="low",
+            priority=priority,
             tags=["information_source"],
         )
 
@@ -256,16 +268,19 @@ def build_daily_summary(
                 f"• Podstaw się {pos} (wyjście ~{ex}) — {len(wave.flights)} samoloty "
                 f"(~{wave.total_estimated_seats} miejsc): {codes}"
             )
+        lines.append("\nNajbliższe przyloty:")
+        for flight in active[:5]:
+            lines.append(format_flight_line(flight, config))
     else:
         lines.append("\nBrak fal 2+ samolotów — przyloty pojedyncze:")
         for flight in active[:6]:
             lines.append(format_flight_line(flight, config))
 
     return AlertEvent(
-        event_id=f"summary:{now.strftime('%Y%m%d%H')}",
+        event_id=event_id or f"summary:{now.strftime('%Y%m%d%H')}",
         kind="DAILY_BRIEF",
         title=f"POZ Ławica: plan przylotów ({now.strftime('%H:%M')})",
         message="\n".join(lines),
-        priority="low",
+        priority=priority,
         tags=["calendar"],
     )

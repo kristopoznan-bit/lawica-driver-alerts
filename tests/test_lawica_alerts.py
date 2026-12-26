@@ -377,6 +377,28 @@ class LawicaAlertsTests(unittest.TestCase):
         self.assertNotIn("<script>Londyn</script>", html_doc)
         self.assertIn("Podstaw się", html_doc)
 
+    def test_morning_brief_is_emitted_once_per_morning_window(self) -> None:
+        morning_now = datetime(2026, 12, 26, 7, 5)
+        flights = [
+            FlightArrival(
+                flight_number="W67941",
+                airline="Wizz Air",
+                origin="Kutaisi (KUT)",
+                origin_iata="KUT",
+                scheduled_time=morning_now + timedelta(minutes=25),
+                status=FlightStatus.EN_ROUTE,
+            )
+        ]
+        alerts = build_alerts([], flights, morning_now, self.config)
+        briefs = [a for a in alerts if a.kind == "DAILY_BRIEF"]
+        self.assertEqual(len(briefs), 1)
+        self.assertEqual(briefs[0].event_id, "morning_brief:20261226")
+        self.assertEqual(briefs[0].priority, "default")
+        self.assertIn("W67941", briefs[0].message)
+
+        afternoon_alerts = build_alerts([], flights, self.now, self.config)
+        self.assertFalse(any(a.kind == "DAILY_BRIEF" for a in afternoon_alerts))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,8 +2,9 @@ name: Poznan-Lawica Driver Alerts
 
 on:
   schedule:
-    # Co 30 minut w godzinach 06:00-21:59 UTC (ok. 32 zapytania/dzien = ~960/mies.)
-    - cron: "0,30 6-21 * * *"
+    # Rano i wieczor co godzine (05:00, 06:00, 22:00 CET) + w ciagu dnia co 30 min (07:00-21:30 CET) = 33/dzien (~990/mies.)
+    - cron: "0 4,5,21 * * *"
+    - cron: "0,30 6-20 * * *"
   workflow_dispatch:
     inputs:
       demo:
