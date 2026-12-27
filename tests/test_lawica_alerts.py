@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 from lawica_alerts.analyzer import build_alerts, build_daily_summary, detect_waves
 from lawica_alerts.dashboard import render_dashboard_html
@@ -462,6 +464,39 @@ class LawicaAlertsTests(unittest.TestCase):
         summary = build_daily_summary(flights, morning, self.config)
         self.assertIn("LO3941", summary.message)
         self.assertNotIn("W61901", summary.message)
+
+    def test_dashboard_hides_flights_whose_exit_already_passed(self) -> None:
+        night = datetime(2026, 12, 26, 23, 0)
+        flights = [
+            FlightArrival(
+                flight_number="FR1111",
+                airline="Ryanair",
+                origin="Malta (MLA)",
+                origin_iata="MLA",
+                scheduled_time=datetime(2026, 12, 26, 10, 50),
+            ),
+            FlightArrival(
+                flight_number="LO3941",
+                airline="LOT",
+                origin="Warszawa (WAW)",
+                origin_iata="WAW",
+                scheduled_time=datetime(2026, 12, 27, 0, 5),
+            ),
+        ]
+        html_doc = render_dashboard_html(flights, night, self.config)
+        self.assertNotIn("FR1111", html_doc)
+        self.assertIn("LO3941", html_doc)
+        self.assertIn("refreshClientClockFilter", html_doc)
+
+    def test_runner_does_not_crash_on_notifier_429(self) -> None:
+        class FailingNotifier:
+            def send(self, event) -> None:
+                raise HTTPError("https://ntfy.sh", 429, "Too Many Requests", {}, None)
+
+        with patch("lawica_alerts.runner.build_notifiers", return_value=[FailingNotifier()]):
+            with patch("lawica_alerts.runner.time.sleep"):
+                events = run_once(config_path="nonexistent.json", demo=True, dry_run=False)
+        self.assertTrue(len(events) >= 1)
 
 
 if __name__ == "__main__":

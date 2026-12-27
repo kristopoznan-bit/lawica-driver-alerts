@@ -15,6 +15,7 @@ from .models import (
     format_airline_label,
     format_origin_label,
     next_day_horizon,
+    warsaw_timestamp_ms,
     wide_lookahead_config,
 )
 
@@ -167,13 +168,14 @@ def _render_timetable_rows(
 
         is_live_or_landed = "1" if flight.status in (FlightStatus.EN_ROUTE, FlightStatus.LANDED) else "0"
         is_wave_attr = "1" if in_wave else "0"
+        exit_ms = warsaw_timestamp_ms(flight.passenger_exit_time(config))
         row_cls = "f-row f-row-cancelled" if flight.status == FlightStatus.CANCELLED else "f-row"
         if in_wave and flight.status != FlightStatus.CANCELLED:
             row_cls += " f-row-wave"
 
         rows.append(
             f"""
-            <div class="{row_cls}" data-wave="{is_wave_attr}" data-live="{is_live_or_landed}">
+            <div class="{row_cls}" data-wave="{is_wave_attr}" data-live="{is_live_or_landed}" data-exit-ms="{exit_ms}">
               <div class="col-time">
                 {time_html}
                 <div class="t-exit">Wyj. ~{exit_str}</div>
@@ -204,11 +206,12 @@ def render_dashboard_html(
 ) -> str:
     """Render a Flightradar-inspired mobile arrivals timetable until 02:00 next day."""
     horizon = next_day_horizon(now)
-    recent_cutoff = now - timedelta(minutes=35)
+    recent_exit_cutoff = now - timedelta(minutes=15)
     relevant = [
         f
         for f in flights
-        if recent_cutoff <= f.effective_time <= horizon
+        if f.passenger_exit_time(config) >= recent_exit_cutoff
+        and f.effective_time <= horizon
     ]
     relevant.sort(key=lambda f: f.effective_time)
 
@@ -242,6 +245,9 @@ def render_dashboard_html(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <meta name="theme-color" content="#111827">
   <title>POZ Ławica · Przyloty na żywo</title>
   <style>
@@ -471,9 +477,10 @@ def render_dashboard_html(
     {demo_banner}
     {_render_hero(waves, relevant, now, config)}
     <div class="filters">
-      <button class="flt-btn active" onclick="filterRows('all', this)">Wszystkie ({len(relevant)})</button>
-      <button class="flt-btn" onclick="filterRows('wave', this)">Tylko fale ({wave_count})</button>
-      <button class="flt-btn" onclick="filterRows('live', this)">W locie / Wylądowały ({live_count})</button>
+      <button class="flt-btn active" data-mode="all" onclick="filterRows('all', this)">Wszystkie (<span id="cnt-all">{len(relevant)}</span>)</button>
+      <button class="flt-btn" data-mode="wave" onclick="filterRows('wave', this)">Tylko fale (<span id="cnt-wave">{wave_count}</span>)</button>
+      <button class="flt-btn" data-mode="live" onclick="filterRows('live', this)">W locie / Wylądowały (<span id="cnt-live">{live_count}</span>)</button>
+      <button class="flt-btn" data-mode="past" onclick="filterRows('past', this)">Minione (<span id="cnt-past">0</span>)</button>
     </div>
     <section class="board">
       <div class="board-head">
@@ -487,17 +494,67 @@ def render_dashboard_html(
     </section>
   </main>
   <script>
-    function filterRows(mode, btn) {{
-      document.querySelectorAll('.flt-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+    const GENERATED_MS = {warsaw_timestamp_ms(now)};
+    let currentMode = 'all';
+
+    function refreshClientClockFilter() {{
+      const cutoff = Date.now() - 15 * 60 * 1000;
+      let cntAll = 0, cntWave = 0, cntLive = 0, cntPast = 0;
       document.querySelectorAll('#flights-body .f-row').forEach(row => {{
+        const exitMs = Number(row.dataset.exitMs || 0);
+        const isPast = exitMs > 0 && exitMs < cutoff;
+        row.dataset.past = isPast ? '1' : '0';
+        if (isPast) {{
+          cntPast++;
+        }} else {{
+          cntAll++;
+          if (row.dataset.wave === '1') cntWave++;
+          if (row.dataset.live === '1') cntLive++;
+        }}
+      }});
+      document.getElementById('cnt-all').textContent = cntAll;
+      document.getElementById('cnt-wave').textContent = cntWave;
+      document.getElementById('cnt-live').textContent = cntLive;
+      document.getElementById('cnt-past').textContent = cntPast;
+      applyFilter();
+    }}
+
+    function applyFilter() {{
+      document.querySelectorAll('#flights-body .f-row').forEach(row => {{
+        const isPast = row.dataset.past === '1';
         const show =
-          mode === 'all' ||
-          (mode === 'wave' && row.dataset.wave === '1') ||
-          (mode === 'live' && row.dataset.live === '1');
+          (currentMode === 'past' && isPast) ||
+          (!isPast && (
+            currentMode === 'all' ||
+            (currentMode === 'wave' && row.dataset.wave === '1') ||
+            (currentMode === 'live' && row.dataset.live === '1')
+          ));
         row.classList.toggle('hidden', !show);
       }});
     }}
+
+    function filterRows(mode, btn) {{
+      currentMode = mode;
+      document.querySelectorAll('.flt-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      applyFilter();
+    }}
+
+    function maybeReloadIfStale() {{
+      if (Date.now() - GENERATED_MS > 25 * 60 * 1000 && !sessionStorage.getItem('lawica_reloaded')) {{
+        sessionStorage.setItem('lawica_reloaded', '1');
+        location.replace(location.pathname + '?v=' + Date.now());
+      }}
+    }}
+
+    refreshClientClockFilter();
+    maybeReloadIfStale();
+    document.addEventListener('visibilitychange', () => {{
+      if (!document.hidden) {{
+        refreshClientClockFilter();
+        maybeReloadIfStale();
+      }}
+    }});
   </script>
 </body>
 </html>

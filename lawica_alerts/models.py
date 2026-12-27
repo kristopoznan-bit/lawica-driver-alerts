@@ -30,6 +30,21 @@ def to_warsaw_naive(dt: datetime) -> datetime:
         return (utc_dt + timedelta(hours=offset_hours)).replace(tzinfo=None)
 
 
+def warsaw_timestamp_ms(dt: datetime) -> int:
+    """Convert a naive Europe/Warsaw wall-clock datetime to UTC epoch milliseconds."""
+    if dt.tzinfo is not None:
+        return int(dt.timestamp() * 1000)
+    try:
+        aware = dt.replace(tzinfo=ZoneInfo("Europe/Warsaw"))
+    except ZoneInfoNotFoundError:
+        approx_utc = dt - timedelta(hours=1)
+        dst_start = _last_sunday_utc(dt.year, 3).replace(tzinfo=None)
+        dst_end = _last_sunday_utc(dt.year, 10).replace(tzinfo=None)
+        offset_hours = 2 if dst_start <= approx_utc < dst_end else 1
+        aware = dt.replace(tzinfo=timezone(timedelta(hours=offset_hours)))
+    return int(aware.timestamp() * 1000)
+
+
 def next_day_horizon(now: datetime, end_hour: int = 2) -> datetime:
     """Return 02:00 of the next calendar day as the driver's operational cutoff."""
     return (now + timedelta(days=1)).replace(
@@ -76,7 +91,7 @@ class WavePriority(str, Enum):
 
 # Airports outside the Schengen Area typically add passport control time at POZ.
 NON_SCHENGEN_AIRPORTS = {
-    "STN", "LTN", "LGW", "LHR", "MAN", "BHX", "EDI", "BRS", "LBA",  # UK
+    "STN", "LTN", "LGW", "LHR", "MAN", "LPL", "BHX", "EDI", "BRS", "LBA",  # UK
     "DUB", "SNN", "ORK",  # Ireland
     "AYT", "BJV", "DLM", "ADB", "IST",  # Turkey
     "HRG", "SSH", "RMF", "CAI",  # Egypt
@@ -123,6 +138,7 @@ ORIGIN_CITY_NAMES = {
     "LGW": "Londyn Gatwick",
     "LHR": "Londyn Heathrow",
     "MAN": "Manchester",
+    "LPL": "Liverpool",
     "BHX": "Birmingham",
     "EDI": "Edynburg",
     "BRS": "Bristol",

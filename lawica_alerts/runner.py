@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import time
 from typing import Any
+from urllib.error import HTTPError, URLError
 
 from .analyzer import build_alerts, build_daily_summary
 from .dashboard import write_dashboard
@@ -198,15 +199,37 @@ def run_once(
     fresh_events = [e for e in events if e.event_id not in sent_alerts]
     notifiers = build_notifiers(raw, dry_run=dry_run)
 
-    for event in fresh_events:
+    for idx, event in enumerate(fresh_events):
+        if idx > 0 and not dry_run:
+            time.sleep(1.5)
+        any_delivered = False
         for notifier in notifiers:
-            notifier.send(event)
-        sent_alerts[event.event_id] = now.isoformat()
+            if _send_with_retry(notifier, event):
+                any_delivered = True
+        if any_delivered:
+            sent_alerts[event.event_id] = now.isoformat()
 
     if not demo:
         store.save(current_flights, sent_alerts, now)
 
     return fresh_events
+
+
+def _send_with_retry(notifier: Notifier, event: AlertEvent) -> bool:
+    for attempt in range(2):
+        try:
+            notifier.send(event)
+            return True
+        except HTTPError as exc:
+            if exc.code == 429 and attempt == 0:
+                time.sleep(3)
+                continue
+            print(f"[WARN] Notifier failed ({type(notifier).__name__}): {exc}")
+            return False
+        except (URLError, TimeoutError, OSError, RuntimeError, ValueError) as exc:
+            print(f"[WARN] Notifier failed ({type(notifier).__name__}): {exc}")
+            return False
+    return False
 
 
 def watch_loop(
